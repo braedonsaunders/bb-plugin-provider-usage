@@ -109,11 +109,13 @@ export function createLocalThroughputScanner(
 
     async refresh(
       nowMs = Date.now(),
+      signal?: AbortSignal,
     ): Promise<{ sources: number; samples: number; sessions: number }> {
       let threads: ThroughputScanThread[];
       try {
         threads = await deps.listThreads();
       } catch (error) {
+        signal?.throwIfAborted();
         deps.onError?.(error);
         return { sources: 0, samples: 0, sessions: 0 };
       }
@@ -145,6 +147,7 @@ export function createLocalThroughputScanner(
       );
       const infoByThread = new Map<string, CachedSessionInfo>();
       for (const thread of candidates) {
+        signal?.throwIfAborted();
         const info = await readSessionInfo(thread, nowMs);
         if (info) infoByThread.set(thread.id, info);
       }
@@ -154,6 +157,7 @@ export function createLocalThroughputScanner(
       const trackedSessions = new Set<string>();
 
       for (const source of deps.sources) {
+        signal?.throwIfAborted();
         const providerId = normalizeProviderId(source.providerId);
         const sessionThreads = new Map<string, ThroughputScanThread>();
         for (const thread of candidates) {

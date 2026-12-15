@@ -30,6 +30,29 @@ const { providerSlotIndex } = await import("../lib/series-palette.ts");
 
 const NOW = 1_760_000_000_000;
 
+test("stopping a throughput refresh does not read the remaining threads", async () => {
+  const controller = new AbortController();
+  const threads = ["first", "second"].map((id) => ({
+    id,
+    providerId: "codex",
+    title: null,
+    status: "active",
+    updatedAt: NOW,
+    createdAt: NOW,
+  }));
+  const reads = [];
+  const scanner = createThroughputScanner(createThroughputRecorder(), {
+    listThreads: async () => threads,
+    listEvents: async ({ threadId }) => {
+      reads.push(threadId);
+      controller.abort();
+      controller.signal.throwIfAborted();
+    },
+  });
+  await assert.rejects(scanner.refresh(NOW, controller.signal), { name: "AbortError" });
+  assert.deepEqual(reads, ["first"]);
+});
+
 function bucket(tokens, extra = {}) {
   return {
     tokens,

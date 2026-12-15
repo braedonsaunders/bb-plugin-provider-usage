@@ -225,11 +225,13 @@ export function createThroughputScanner(
 
     async refresh(
       nowMs = Date.now(),
+      signal?: AbortSignal,
     ): Promise<{ scanned: number; tracked: number; working: number }> {
       let threads: ThroughputScanThread[];
       try {
         threads = await deps.listThreads();
       } catch (error) {
+        signal?.throwIfAborted();
         deps.onError?.(error);
         return { scanned: 0, tracked: cursors.size, working: 0 };
       }
@@ -253,6 +255,7 @@ export function createThroughputScanner(
 
       let scanned = 0;
       for (const thread of candidates) {
+        signal?.throwIfAborted();
         const cursor = cursors.get(thread.id);
         let events: BbUsageEvent[];
         try {
@@ -260,6 +263,7 @@ export function createThroughputScanner(
             ? await readIncrement(thread.id, cursor.lastSeq)
             : await readBaseline(thread.id, nowMs);
         } catch (error) {
+          signal?.throwIfAborted();
           deps.onError?.(error);
           continue;
         }

@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-provider-usage",
-  "version": "0.15.1",
+  "version": "0.15.2",
   "description": "Live token throughput, remaining plan quota and reset windows for every signed-in provider, plus 7/30/90-day token volume from local transcripts and BB's own usage events.",
   "license": "MIT",
   "author": "Braedon Saunders",
@@ -85,5 +85,8 @@
     "tailwind-merge": "^3.4.0",
     "typescript": "^5.7.0",
     "vaul": "^1.1.2"
+  },
+  "bbMarketplace": {
+    "category": "token-usage-and-limits"
   }
 }

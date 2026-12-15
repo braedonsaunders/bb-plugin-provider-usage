@@ -46,6 +46,17 @@ test("pagination rejects a stuck cursor rather than looping forever", async () =
   await assert.rejects(readAllUsageEvents(async () => rows), /did not advance/);
 });
 
+test("historical event pagination stops after the service is aborted", async () => {
+  const controller = new AbortController();
+  let calls = 0;
+  await assert.rejects(readAllUsageEvents(async () => {
+    calls++;
+    controller.abort();
+    return Array.from({ length: 100 }, (_, i) => ({ seq: i + 1 }));
+  }, controller.signal), { name: "AbortError" });
+  assert.equal(calls, 1);
+});
+
 test("Muse transcripts suppress the BB history fallback to avoid double counting", async () => {
   let reads = 0;
   const result = await scanBbThreadUsage({

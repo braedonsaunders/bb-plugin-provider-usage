@@ -598,17 +598,19 @@ function createTokenStore(bb: BbPluginApi) {
    * reports usage. Providers with a dedicated transcript scanner are skipped
    * inside scanBbThreadUsage so they are not counted twice.
    */
-  const scanBbThreads = async (nowMs: number) => {
+  const scanBbThreads = async (nowMs: number, signal?: AbortSignal) => {
+    signal?.throwIfAborted();
     const info = await bb.sdk.system.config();
     return scanBbThreadUsage({
       nowMs,
+      signal,
       localHostId: info.primaryHostId,
       onError: (error) =>
         bb.log.warn(
           `bb thread usage scan: ${error instanceof Error ? error.message : String(error)}`,
         ),
       listThreads: async () => {
-        const rows = await bb.sdk.threads.list({ includeHidden: true });
+        const rows = await bb.sdk.threads.list({ includeHidden: true, signal });
         return rows.map((row) => ({
           id: row.id,
           providerId: row.providerId,
@@ -622,8 +624,9 @@ function createTokenStore(bb: BbPluginApi) {
           types: ["thread/tokenUsage/updated"],
           order: page.order,
           limit: String(page.limit),
+          signal,
           ...(page.afterSeq === undefined ? {} : { afterSeq: String(page.afterSeq) }),
-        }));
+        }), signal);
         const events: BbUsageEvent[] = [];
         for (const row of rows) {
           if (row.type !== "thread/tokenUsage/updated") continue;
@@ -636,7 +639,8 @@ function createTokenStore(bb: BbPluginApi) {
     });
   };
 
-  const sync = async (days: TokenWindowDays, force = false) => {
+  const sync = async (days: TokenWindowDays, force = false, signal?: AbortSignal) => {
+    signal?.throwIfAborted();
     if (inflight) {
       await inflight;
       return ranges.get(days)!;
@@ -651,9 +655,11 @@ function createTokenStore(bb: BbPluginApi) {
       const jsonl = await scanTokenFiles({
         cached,
         retained: loadCache,
+        signal,
         includeCursor: false,
         includeOpencode: false,
       });
+      signal?.throwIfAborted();
       persistFiles(jsonl.files);
       paintCachedStores(jsonl);
       mergeDaily(jsonl.daily, lastBbUsage.daily);
@@ -668,11 +674,14 @@ function createTokenStore(bb: BbPluginApi) {
       const full = await scanTokenFiles({
         cached: force ? new Map() : loadCache,
         retained: loadCache,
+        signal,
         includeCursor: true,
         includeOpencode: true,
       });
+      signal?.throwIfAborted();
       persistFiles(full.files);
-      const bbUsage = await scanBbThreads(nowMs);
+      const bbUsage = await scanBbThreads(nowMs, signal);
+      signal?.throwIfAborted();
       lastBbUsage = bbUsage;
       mergeDaily(full.daily, bbUsage.daily);
       full.sources.push(...bbUsage.providers);
@@ -725,6 +734,7 @@ function createTokenStore(bb: BbPluginApi) {
 /** Poll cadence while at least one thread is working, and while none are. */
 const THROUGHPUT_BUSY_MS = 2_000;
 const THROUGHPUT_QUIET_MS = 10_000;
+const THROUGHPUT_THREAD_REFRESH_MS = 15_000;
 
 function createThroughputStore(bb: BbPluginApi) {
   const recorder = createThroughputRecorder();
@@ -732,10 +742,21 @@ function createThroughputStore(bb: BbPluginApi) {
   let working = 0;
   let sharedThreads: Promise<ThroughputScanThread[]> | null = null;
   let refreshInflight: Promise<ThroughputSnapshot> | null = null;
+  let cachedThreads: ThroughputScanThread[] | null = null;
+  let refreshThreadsAt = 0;
+  let threadListRevision = 0;
+  let scanSignal: AbortSignal | undefined;
 
   const readThreads = async (): Promise<ThroughputScanThread[]> => {
-    const rows = await bb.sdk.threads.list({ includeHidden: true });
-    return rows
+    scanSignal?.throwIfAborted();
+    if (cachedThreads && Date.now() < refreshThreadsAt) return cachedThreads;
+    const revision = threadListRevision;
+    const rows = await bb.sdk.threads.list({
+      archived: false,
+      includeHidden: true,
+      signal: scanSignal,
+    });
+    cachedThreads = rows
       .filter((row) => !row.archivedAt && !row.deletedAt)
       .map(
         (row): ThroughputScanThread => ({
@@ -749,6 +770,10 @@ function createThroughputStore(bb: BbPluginApi) {
           deletedAt: row.deletedAt ?? null,
         }),
       );
+    if (revision === threadListRevision) {
+      refreshThreadsAt = Date.now() + THROUGHPUT_THREAD_REFRESH_MS;
+    }
+    return cachedThreads;
   };
   const listThreads = () => sharedThreads ?? readThreads();
 
@@ -759,11 +784,13 @@ function createThroughputStore(bb: BbPluginApi) {
       ),
     listThreads,
     listEvents: async ({ threadId, afterSeq, beforeSeq, order, limit }) => {
+      scanSignal?.throwIfAborted();
       const rows = await bb.sdk.threads.events.list({
         threadId,
         types: ["thread/tokenUsage/updated"],
         order,
         limit: String(limit),
+        signal: scanSignal,
         ...(afterSeq === undefined ? {} : { afterSeq: String(afterSeq) }),
         ...(beforeSeq === undefined ? {} : { beforeSeq: String(beforeSeq) }),
       });
@@ -796,18 +823,21 @@ function createThroughputStore(bb: BbPluginApi) {
         `local throughput scan: ${error instanceof Error ? error.message : String(error)}`,
       ),
     listThreadSessionInfo: async (threadId) => {
+      scanSignal?.throwIfAborted();
       const [identityRows, usageRows] = await Promise.all([
         bb.sdk.threads.events.list({
           threadId,
           types: ["thread/identity"],
           order: "desc",
           limit: "100",
+          signal: scanSignal,
         }),
         bb.sdk.threads.events.list({
           threadId,
           types: ["thread/tokenUsage/updated"],
           order: "desc",
           limit: "1",
+          signal: scanSignal,
         }),
       ]);
       const sessionIds = new Set<string>();
@@ -828,19 +858,21 @@ function createThroughputStore(bb: BbPluginApi) {
   const snapshot = (nowMs = Date.now()): ThroughputSnapshot =>
     recorder.snapshot(nowMs, tracked);
 
-  const refresh = async (): Promise<ThroughputSnapshot> => {
+  const refresh = async (signal?: AbortSignal): Promise<ThroughputSnapshot> => {
     if (refreshInflight) return refreshInflight;
     const run = (async () => {
+      scanSignal = signal;
       const nowMs = Date.now();
       sharedThreads = readThreads();
       try {
-        const result = await scanner.refresh(nowMs);
-        await localScanner.refresh(nowMs);
+        const result = await scanner.refresh(nowMs, signal);
+        await localScanner.refresh(nowMs, signal);
         tracked = result.tracked;
         working = result.working;
         return snapshot(nowMs);
       } finally {
         sharedThreads = null;
+        scanSignal = undefined;
       }
     })();
     refreshInflight = run;
@@ -854,6 +886,10 @@ function createThroughputStore(bb: BbPluginApi) {
   return {
     snapshot,
     refresh,
+    invalidateThreads: () => {
+      threadListRevision++;
+      refreshThreadsAt = 0;
+    },
     markDirty: (threadId: string) => {
       scanner.markDirty(threadId);
       localScanner.markDirty(threadId);
@@ -884,9 +920,11 @@ export default async function plugin(bb: BbPluginApi) {
   bb.background.service("token-scan", {
     async start(signal) {
       try {
-        await tokens.sync(30);
+        await tokens.sync(30, false, signal);
+        if (signal.aborted) return;
         bb.realtime.publish("tokens", { at: Date.now() });
       } catch (error) {
+        if (signal.aborted) return;
         bb.log.warn(
           `initial token scan failed: ${error instanceof Error ? error.message : String(error)}`,
         );
@@ -895,9 +933,11 @@ export default async function plugin(bb: BbPluginApi) {
         await abortableDelay(signal, 15 * 60_000);
         if (signal.aborted) break;
         try {
-          await tokens.sync(30);
+          await tokens.sync(30, false, signal);
+          if (signal.aborted) break;
           bb.realtime.publish("tokens", { at: Date.now() });
         } catch (error) {
+          if (signal.aborted) break;
           bb.log.warn(
             `token scan failed: ${error instanceof Error ? error.message : String(error)}`,
           );
@@ -916,7 +956,18 @@ export default async function plugin(bb: BbPluginApi) {
         unsubscribe = bb.sdk.subscribe({
           event: "thread:changed",
           callback: (event) => {
-            if (event.id) throughput.markDirty(event.id);
+            if (!event.id || event.changes.some((change) =>
+              change === "thread-created" ||
+              change === "thread-deleted" ||
+              change === "archived-changed"
+            )) {
+              throughput.invalidateThreads();
+            }
+            if (event.id && (
+              !event.metadata?.eventTypes ||
+              event.metadata.eventTypes.includes("thread/tokenUsage/updated") ||
+              event.metadata.eventTypes.includes("thread/identity")
+            )) throughput.markDirty(event.id);
           },
         });
       } catch (error) {
@@ -929,7 +980,7 @@ export default async function plugin(bb: BbPluginApi) {
       let previous = "";
       while (!signal.aborted) {
         try {
-          const snapshot = await throughput.refresh();
+          const snapshot = await throughput.refresh(signal);
           // Publish only on change: an idle machine should not wake every
           // connected client every two seconds.
           const signature = `${snapshot.windowTotals.tokens}:${snapshot.windowTotals.turns}:${snapshot.activeThreads}`;
@@ -938,6 +989,7 @@ export default async function plugin(bb: BbPluginApi) {
             bb.realtime.publish("throughput", { at: snapshot.nowMs });
           }
         } catch (error) {
+          if (signal.aborted) break;
           bb.log.warn(
             `throughput refresh failed: ${error instanceof Error ? error.message : String(error)}`,
           );

@@ -427,6 +427,7 @@ export async function scanTokenFiles(options?: {
   retained?: Map<string, FileCacheEntry>;
   home?: string;
   maxFileBytes?: number;
+  signal?: AbortSignal;
 }): Promise<{
   files: FileScanResult[];
   changedFiles: number;
@@ -468,6 +469,7 @@ export async function scanTokenFiles(options?: {
   };
 
   for (const source of tokenRoots(home)) {
+    options?.signal?.throwIfAborted();
     let listing: string[];
     try {
       listing = await walkJsonl(source.root);
@@ -478,6 +480,7 @@ export async function scanTokenFiles(options?: {
     sources.push(source.id);
 
     for (const path of listing) {
+      options?.signal?.throwIfAborted();
       let info;
       try {
         info = await stat(path);
@@ -526,6 +529,7 @@ export async function scanTokenFiles(options?: {
     }
   }
 
+  options?.signal?.throwIfAborted();
   const cursorFiles =
     options?.includeCursor === false ? [] : scanCursorStores({ cached, nowMs });
   if (cursorFiles.length > 0) {
@@ -545,6 +549,7 @@ export async function scanTokenFiles(options?: {
     mergeCursorDaily(daily, cursorFiles);
   }
 
+  options?.signal?.throwIfAborted();
   const opencodeFiles =
     options?.includeOpencode === false ? [] : scanOpencodeStores({ cached, nowMs });
   if (opencodeFiles.length > 0) {

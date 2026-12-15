@@ -103,10 +103,12 @@ export interface BbUsageScanResult {
 /** Read every usage event, keeping individual SDK requests under the 100-row cap. */
 export async function readAllUsageEvents<T extends { seq: number }>(
   readPage: (args: { afterSeq?: number; order: "asc"; limit: number }) => Promise<T[]>,
+  signal?: AbortSignal,
 ): Promise<T[]> {
   const events: T[] = [];
   let afterSeq: number | undefined;
   while (true) {
+    signal?.throwIfAborted();
     const page = await readPage({ order: "asc", limit: 100, ...(afterSeq === undefined ? {} : { afterSeq }) });
     if (page.length === 0) break;
     const nextSeq = Math.max(...page.map((row) => row.seq));
@@ -124,6 +126,7 @@ export async function scanBbThreadUsage(deps: {
   nowMs?: number;
   covered?: ReadonlySet<string>;
   localHostId?: string | null;
+  signal?: AbortSignal;
   onError?: (error: unknown) => void;
 }): Promise<BbUsageScanResult> {
   const nowMs = deps.nowMs ?? Date.now();
@@ -134,14 +137,17 @@ export async function scanBbThreadUsage(deps: {
   let threadsScanned = 0;
 
   let threads: BbThreadRef[];
+  deps.signal?.throwIfAborted();
   try {
     threads = await deps.listThreads();
   } catch (error) {
+    deps.signal?.throwIfAborted();
     deps.onError?.(error);
     return { daily, providers: [], threadsScanned: 0 };
   }
 
   for (const thread of threads) {
+    deps.signal?.throwIfAborted();
     const providerId = normalizeProviderId(thread.providerId);
     const remote = Boolean(deps.localHostId && thread.hostId && thread.hostId !== deps.localHostId);
     if (!remote && covered.has(providerId)) continue;
@@ -151,6 +157,7 @@ export async function scanBbThreadUsage(deps: {
     try {
       events = await deps.listEvents(thread.id);
     } catch (error) {
+      deps.signal?.throwIfAborted();
       deps.onError?.(error);
       continue;
     }
