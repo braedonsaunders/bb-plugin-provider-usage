@@ -25,6 +25,8 @@ import {
 import { SERIES_STYLESHEET, providerColor } from "./lib/series-palette";
 import { LiveThroughputSection } from "./components/live-throughput";
 import { publishRailReading, railIcon } from "./components/rail-icon";
+import { SidebarUsage } from "./components/sidebar-usage";
+import { publishSidebarReading } from "./lib/sidebar-store";
 import {
   Gauge,
   ProviderLimitsSection,
@@ -561,12 +563,12 @@ function HomepageUsage() {
 }
 
 /**
- * Feeds the navigation-rail badge with the cumulative quota left. Renders
- * nothing; it exists because it is a slot with plugin context, which the rail
- * icon itself is not.
+ * Feeds the navigation-rail badge with the cumulative quota left, and the
+ * sidebar footer card with the snapshot behind it. Renders nothing; it exists
+ * because it is a slot with plugin context, which the rail icon itself is not.
  */
 function RailFeed() {
-  const { data } = useDashboard(null, { pollMs: BACKGROUND_REFRESH_MS });
+  const { data, error, refreshing, reload } = useDashboard(null, { pollMs: BACKGROUND_REFRESH_MS });
   const remaining = data?.totals.cumulativeRemainingPercent ?? null;
 
   useEffect(() => {
@@ -581,6 +583,20 @@ function RailFeed() {
     });
   }, [remaining]);
   useEffect(() => () => publishRailReading(null), []);
+
+  // `reload` is a new function every render; publish through a ref so it does
+  // not retrigger the effect.
+  const latestReload = useRef(reload);
+  latestReload.current = reload;
+  useEffect(() => {
+    publishSidebarReading({
+      data,
+      error,
+      refreshing,
+      reload: () => void latestReload.current(),
+    });
+  }, [data, error, refreshing]);
+  useEffect(() => () => publishSidebarReading(null), []);
 
   return null;
 }
@@ -597,6 +613,13 @@ export default definePluginApp((app) => {
     icon: RAIL_ICON,
     path: "usage",
     component: DashboardPage,
+  });
+  app.experimental_sidebarFooter.register({
+    kind: "disclosure",
+    id: "usage",
+    label: "Provider usage",
+    icon: "ChartColumn",
+    component: SidebarUsage,
   });
   app.slots.homepageSection({
     id: "usage-overview",

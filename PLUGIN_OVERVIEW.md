@@ -8,6 +8,8 @@ Provider headlines use the most restrictive subscription window. If Muse has 100
 
 Open a provider to see its individual windows, reset times, and available account details. Pooled Claude and Codex accounts show their routing availability separately from local logins. Unknown quota stays unknown.
 
+The sidebar footer's Provider usage button opens a compact card with the quota left for each provider and pooled account on the primary machine.
+
 ## Gemini and Antigravity
 
 On the primary machine, Google Antigravity reports separate five-hour and weekly quotas for Gemini and Claude/GPT models. Register the provider as `acp-antigravity`, install Google's `agy` CLI, and sign in with the Google account carrying your subscription. The plugin reads the CLI's `/usage` report without starting a model turn; the CLI manages authentication and token refresh. Remote machines need their own quota collector.

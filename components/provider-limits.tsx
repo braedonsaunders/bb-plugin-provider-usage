@@ -38,7 +38,7 @@ export function toneText(tone: RemainingTone): string {
   return "text-success";
 }
 
-function toneFill(tone: RemainingTone): string {
+export function toneFill(tone: RemainingTone): string {
   if (tone === "critical") return "bg-destructive";
   if (tone === "warn") return "bg-primary";
   return "bg-success";
@@ -48,7 +48,7 @@ function toneFill(tone: RemainingTone): string {
  * The meter's unfilled track is a light step of the fill's own colour, so the
  * whole bar carries the state rather than only the part that is left.
  */
-function toneTrack(tone: RemainingTone): string {
+export function toneTrack(tone: RemainingTone): string {
   if (tone === "critical") return "bg-destructive/15";
   if (tone === "warn") return "bg-primary/15";
   return "bg-success/15";

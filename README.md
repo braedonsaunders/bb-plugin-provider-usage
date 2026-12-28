@@ -114,6 +114,14 @@ carries the overall remaining percentage as a small badge (muted, then red at
 30% left, then a filled red pill at 10%), so it follows you around without
 opening the panel.
 
+**Sidebar card.** A **Provider usage** button in the sidebar footer opens a card
+with the quota left in each window of every provider, and of every pooled
+account, plus the time until it resets. An account that is unavailable or has reported
+no quota is left out; the dashboard still lists it. The card shows no spend,
+credit balances or dollar caps. It reads the same five-minute snapshot as the rail badge, for the
+primary machine, and its reload button forces a fresh one. BB's own Provider
+Usage plugin adds a similar button; disable it if you want only one.
+
 ## Install
 
 From the BB marketplace:
