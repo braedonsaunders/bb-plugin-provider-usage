@@ -41,13 +41,20 @@ test("shows remaining quota for each provider and skips uninstalled ones", () =>
   assert.deepEqual(result[1].windows, []);
 });
 
-test("lists every pooled account in failover order, not only the serving one", () => {
+test("lists the available pooled accounts in failover order, not only the serving one", () => {
   const result = rows({ ...absent, codex: { status: "ok", windows: [window("Weekly limit", 1)] } },
-    pooled(account("second", "ready", 40, 2), account("first", "exhausted", 100, 1)));
+    pooled(account("second", "ready", 40, 2), account("spent", "exhausted", 100, 0), account("first", "ready", 90, 1)));
   assert.deepEqual(result.map((row) => row.accountLabel), ["first@example.com", "second@example.com"]);
-  assert.equal(result[0].note, "Unavailable (exhausted)");
-  assert.deepEqual(result.map((row) => row.windows[0].remainingPercent), [0, 60]);
-  assert.equal(result[1].note, null);
+  assert.deepEqual(result.map((row) => row.windows[0].remainingPercent), [10, 60]);
+  assert.deepEqual(result.map((row) => row.note), [null, null]);
+});
+
+test("leaves out providers that are unavailable or have no quota window", () => {
+  const result = rows({ ...absent,
+    codex: { status: "ok", windows: [] },
+    claudeCode: { status: "error" },
+    cursor: { status: "ok", windows: [window("Plan usage", 30)] } });
+  assert.deepEqual(result.map((row) => row.id), ["cursor"]);
 });
 
 test("tells accounts with the same label apart by email, without repeating it", () => {
@@ -58,11 +65,11 @@ test("tells accounts with the same label apart by email, without repeating it", 
   assert.deepEqual(result.map((row) => row.accountEmail), ["a@example.com", "b@example.com", null]);
 });
 
-test("keeps a fully unavailable pool visible with each account's reason", () => {
+test("keeps an account that says what to do, and leaves out one with nothing to show", () => {
   const result = rows(absent, pooled(
     { ...account("broken", "error", 10, 1), error: "Sign in again." },
     account("unknown", "ready", null, 2)));
-  assert.deepEqual(result.map((row) => row.note), ["Sign in again.", "No quota window reported yet."]);
+  assert.deepEqual(result.map((row) => row.note), ["Sign in again."]);
 });
 
 test("never carries caps or spend", () => {

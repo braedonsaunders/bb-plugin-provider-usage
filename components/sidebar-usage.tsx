@@ -102,7 +102,7 @@ export function SidebarUsage({ dismiss }: ExperimentalSidebarFooterDisclosurePro
         {accounts.length === 0 ? (
           error ? null : (
             <p role="status" className="text-2xs text-subtle-foreground">
-              {data ? "No providers to show." : "Loading usage…"}
+              {data ? "No quota to show." : "Loading usage…"}
             </p>
           )
         ) : (

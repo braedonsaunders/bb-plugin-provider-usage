@@ -24,7 +24,7 @@ export interface SidebarAccount {
   /** Tells accounts with the same label apart; null when the label is the email. */
   accountEmail: string | null;
   planLabel: string | null;
-  /** Why the account has no quota, or cannot take requests right now. */
+  /** What the account needs, such as signing in again. */
   note: string | null;
   windows: SidebarWindow[];
 }
@@ -41,38 +41,38 @@ function quotaWindows(windows: UsageWindow[]): SidebarWindow[] {
   );
 }
 
+/**
+ * Accounts that are unavailable or have no quota to show are left out, unless
+ * they carry a message that says what to do. The dashboard lists them all.
+ */
 function providerAccounts(provider: ProviderUsage): SidebarAccount[] {
   const providerName = provider.displayName;
   if (provider.pooled) {
     // `provider.windows` is one representative account; list every one.
-    return provider.accounts.map((account) => {
+    return provider.accounts.flatMap((account) => {
       const windows = quotaWindows(account.windows);
-      return {
+      if (!account.message && (account.unavailable || !windows.length)) return [];
+      return [{
         id: `${provider.id}:${account.id}`,
         providerName,
         accountLabel: account.label,
         accountEmail: account.email === account.label ? null : account.email,
         planLabel: null,
-        note: account.message
-          ?? (account.unavailable ? `Unavailable (${account.status})` : null)
-          ?? (windows.length ? null : "No quota window reported yet."),
+        note: account.message,
         windows,
-      };
+      }];
     });
   }
   if (provider.status === "not_installed") return [];
   const windows = quotaWindows(provider.windows);
+  if (!windows.length && (provider.status === "ok" || provider.status === "error")) return [];
   return [{
     id: provider.id,
     providerName,
     accountLabel: null,
     accountEmail: null,
     planLabel: provider.planLabel,
-    note: windows.length
-      ? null
-      : provider.status === "ok"
-        ? "No quota window reported yet."
-        : providerAvailabilityLabel(provider),
+    note: windows.length ? null : providerAvailabilityLabel(provider),
     windows,
   }];
 }
